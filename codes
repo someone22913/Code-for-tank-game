@@ -1,0 +1,433 @@
+import React, { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+
+export default function WW2Tank3D() {
+  const mountRef = useRef(null);
+  const [score, setScore] = useState(0);
+  const [playerHP, setPlayerHP] = useState(100);
+  const [claudeHP, setClaudeHP] = useState(100);
+  const [ammo, setAmmo] = useState(20);
+  const [wave, setWave] = useState(1);
+  const [gameStatus, setGameStatus] = useState('playing');
+  const sceneRef = useRef(null);
+  const cameraRef = useRef(null);
+  const rendererRef = useRef(null);
+  const playerTankRef = useRef(null);
+  const claudeTankRef = useRef(null);
+  const enemiesRef = useRef([]);
+  const bulletsRef = useRef([]);
+  const keysRef = useRef({});
+
+  useEffect(() => {
+    // Scene setup
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb);
+    scene.fog = new THREE.Fog(0x87ceeb, 50, 200);
+    sceneRef.current = scene;
+
+    // Camera
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 20, 30);
+    camera.lookAt(0, 0, 0);
+    cameraRef.current = camera;
+
+    // Renderer
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    mountRef.current.appendChild(renderer.domElement);
+    rendererRef.current = renderer;
+
+    // Lights
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(ambientLight);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    dirLight.position.set(50, 50, 50);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    // Ground
+    const groundGeo = new THREE.PlaneGeometry(200, 200);
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x3d7c3d });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // Grid
+    const gridHelper = new THREE.GridHelper(200, 40, 0x000000, 0x000000);
+    gridHelper.material.opacity = 0.2;
+    gridHelper.material.transparent = true;
+    scene.add(gridHelper);
+
+    // Create Player Tank (Green)
+    const playerTank = createTank(0x2d8f2d);
+    playerTank.position.set(-10, 0, 0);
+    scene.add(playerTank);
+    playerTankRef.current = playerTank;
+
+    // Create Claude Tank (Blue)
+    const claudeTank = createTank(0x2d5f8f);
+    claudeTank.position.set(10, 0, 0);
+    scene.add(claudeTank);
+    claudeTankRef.current = claudeTank;
+
+    // Spawn initial enemies
+    spawnEnemies(1);
+
+    // Event listeners
+    const handleKeyDown = (e) => { keysRef.current[e.key.toLowerCase()] = true; };
+    const handleKeyUp = (e) => { keysRef.current[e.key.toLowerCase()] = false; };
+    const handleClick = () => { shoot(); };
+    
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('click', handleClick);
+    window.addEventListener('resize', handleResize);
+
+    function handleResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    function createTank(color) {
+      const tank = new THREE.Group();
+      
+      // Body
+      const bodyGeo = new THREE.BoxGeometry(3, 1.5, 4);
+      const bodyMat = new THREE.MeshStandardMaterial({ color });
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      body.castShadow = true;
+      body.position.y = 1;
+      tank.add(body);
+      
+      // Turret
+      const turretGeo = new THREE.BoxGeometry(2, 1, 2);
+      const turret = new THREE.Mesh(turretGeo, bodyMat);
+      turret.castShadow = true;
+      turret.position.y = 2;
+      tank.add(turret);
+      
+      // Barrel
+      const barrelGeo = new THREE.CylinderGeometry(0.2, 0.2, 3);
+      const barrelMat = new THREE.MeshStandardMaterial({ color: 0x333333 });
+      const barrel = new THREE.Mesh(barrelGeo, barrelMat);
+      barrel.rotation.z = Math.PI / 2;
+      barrel.position.set(1.5, 2, 0);
+      barrel.castShadow = true;
+      tank.add(barrel);
+      
+      tank.barrel = barrel;
+      return tank;
+    }
+
+    function spawnEnemies(waveNum) {
+      const count = Math.min(3 + waveNum, 8);
+      for (let i = 0; i < count; i++) {
+        const enemy = createTank(0x8f2d2d);
+        const angle = (Math.PI * 2 * i) / count;
+        const radius = 30 + Math.random() * 20;
+        enemy.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+        enemy.lookAt(0, 0, 0);
+        enemy.hp = 30;
+        enemy.isEnemy = true;
+        scene.add(enemy);
+        enemiesRef.current.push(enemy);
+      }
+    }
+
+    function shoot() {
+      if (ammo <= 0 || gameStatus !== 'playing') return;
+      setAmmo(prev => Math.max(0, prev - 1));
+      
+      const bullet = new THREE.Mesh(
+        new THREE.SphereGeometry(0.3),
+        new THREE.MeshBasicMaterial({ color: 0xffff00 })
+      );
+      
+      const tank = playerTankRef.current;
+      bullet.position.copy(tank.position);
+      bullet.position.y = 2;
+      
+      const direction = new THREE.Vector3(0, 0, -1);
+      direction.applyQuaternion(tank.quaternion);
+      
+      bullet.velocity = direction.multiplyScalar(1);
+      bullet.life = 100;
+      
+      scene.add(bullet);
+      bulletsRef.current.push(bullet);
+    }
+
+    function claudeAI() {
+      if (enemiesRef.current.length === 0 || Math.random() > 0.02) return;
+      
+      const bullet = new THREE.Mesh(
+        new THREE.SphereGeometry(0.3),
+        new THREE.MeshBasicMaterial({ color: 0x00ffff })
+      );
+      
+      const tank = claudeTankRef.current;
+      bullet.position.copy(tank.position);
+      bullet.position.y = 2;
+      
+      if (enemiesRef.current.length > 0) {
+        const target = enemiesRef.current[Math.floor(Math.random() * enemiesRef.current.length)];
+        const direction = new THREE.Vector3()
+          .subVectors(target.position, tank.position)
+          .normalize();
+        bullet.velocity = direction.multiplyScalar(0.8);
+        bullet.life = 100;
+        scene.add(bullet);
+        bulletsRef.current.push(bullet);
+      }
+    }
+
+    // Animation loop
+    function animate() {
+      requestAnimationFrame(animate);
+      
+      if (gameStatus !== 'playing') {
+        renderer.render(scene, camera);
+        return;
+      }
+
+      // Player movement
+      const tank = playerTankRef.current;
+      const moveSpeed = 0.3;
+      const rotSpeed = 0.05;
+      
+      if (keysRef.current['w']) {
+        tank.position.x += Math.sin(tank.rotation.y) * moveSpeed;
+        tank.position.z += Math.cos(tank.rotation.y) * moveSpeed;
+      }
+      if (keysRef.current['s']) {
+        tank.position.x -= Math.sin(tank.rotation.y) * moveSpeed;
+        tank.position.z -= Math.cos(tank.rotation.y) * moveSpeed;
+      }
+      if (keysRef.current['a']) tank.rotation.y += rotSpeed;
+      if (keysRef.current['d']) tank.rotation.y -= rotSpeed;
+
+      // Keep tanks in bounds
+      tank.position.x = Math.max(-90, Math.min(90, tank.position.x));
+      tank.position.z = Math.max(-90, Math.min(90, tank.position.z));
+
+      // Camera follow
+      camera.position.x = tank.position.x;
+      camera.position.z = tank.position.z + 30;
+      camera.lookAt(tank.position);
+
+      // Claude AI
+      claudeAI();
+
+      // Update bullets
+      bulletsRef.current = bulletsRef.current.filter(bullet => {
+        bullet.position.add(bullet.velocity);
+        bullet.life--;
+        
+        if (bullet.life <= 0) {
+          scene.remove(bullet);
+          return false;
+        }
+
+        // Check collision with enemies
+        for (let i = enemiesRef.current.length - 1; i >= 0; i--) {
+          const enemy = enemiesRef.current[i];
+          const dist = bullet.position.distanceTo(enemy.position);
+          if (dist < 3) {
+            enemy.hp -= 10;
+            scene.remove(bullet);
+            
+            if (enemy.hp <= 0) {
+              scene.remove(enemy);
+              enemiesRef.current.splice(i, 1);
+              setScore(s => s + 10);
+            }
+            return false;
+          }
+        }
+        return true;
+      });
+
+      // Enemy AI and attacks
+      enemiesRef.current.forEach(enemy => {
+        // Simple movement toward center
+        const toCenter = new THREE.Vector3(0, 0, 0).sub(enemy.position).normalize();
+        enemy.position.add(toCenter.multiplyScalar(0.05));
+        enemy.lookAt(playerTankRef.current.position);
+
+        // Attack
+        if (Math.random() < 0.005) {
+          const target = Math.random() < 0.5 ? playerTankRef.current : claudeTankRef.current;
+          const dist = enemy.position.distanceTo(target.position);
+          if (dist < 40) {
+            if (target === playerTankRef.current) {
+              setPlayerHP(hp => Math.max(0, hp - 5));
+            } else {
+              setClaudeHP(hp => Math.max(0, hp - 5));
+            }
+          }
+        }
+      });
+
+      // Check wave completion
+      if (enemiesRef.current.length === 0) {
+        if (wave < 5) {
+          setWave(w => w + 1);
+          spawnEnemies(wave + 1);
+          setAmmo(20);
+        } else {
+          setGameStatus('victory');
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    // Cleanup
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('click', handleClick);
+      window.removeEventListener('resize', handleResize);
+      mountRef.current?.removeChild(renderer.domElement);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (playerHP <= 0 || claudeHP <= 0) {
+      setGameStatus('defeat');
+    }
+  }, [playerHP, claudeHP]);
+
+  const reload = () => setAmmo(20);
+
+  const restart = () => {
+    window.location.reload();
+  };
+
+  const handleMobileControl = (action) => {
+    if (gameStatus !== 'playing') return;
+    
+    const tank = playerTankRef.current;
+    const moveSpeed = 2;
+    const rotSpeed = 0.3;
+    
+    switch(action) {
+      case 'forward':
+        tank.position.x += Math.sin(tank.rotation.y) * moveSpeed;
+        tank.position.z += Math.cos(tank.rotation.y) * moveSpeed;
+        break;
+      case 'left':
+        tank.rotation.y += rotSpeed;
+        break;
+      case 'right':
+        tank.rotation.y -= rotSpeed;
+        break;
+      case 'shoot':
+        if (ammo > 0) {
+          setAmmo(prev => Math.max(0, prev - 1));
+          const bullet = new THREE.Mesh(
+            new THREE.SphereGeometry(0.3),
+            new THREE.MeshBasicMaterial({ color: 0xffff00 })
+          );
+          bullet.position.copy(tank.position);
+          bullet.position.y = 2;
+          const direction = new THREE.Vector3(0, 0, -1);
+          direction.applyQuaternion(tank.quaternion);
+          bullet.velocity = direction.multiplyScalar(1);
+          bullet.life = 100;
+          sceneRef.current.add(bullet);
+          bulletsRef.current.push(bullet);
+        }
+        break;
+    }
+    
+    tank.position.x = Math.max(-90, Math.min(90, tank.position.x));
+    tank.position.z = Math.max(-90, Math.min(90, tank.position.z));
+  };
+
+  return (
+    <div className="relative w-full h-screen overflow-hidden">
+      <div ref={mountRef} className="w-full h-full" />
+      
+      {/* HUD */}
+      <div className="absolute top-2 left-2 bg-black bg-opacity-70 text-white p-2 rounded-lg text-xs sm:text-sm">
+        <div><strong>Wave:</strong> {wave}/5</div>
+        <div><strong>Score:</strong> {score}</div>
+        <div><strong>HP:</strong> {playerHP} | {claudeHP}</div>
+        <div><strong>Ammo:</strong> {ammo}/20</div>
+      </div>
+
+      {/* Mobile Controls */}
+      <div className="absolute bottom-4 left-0 right-0 flex justify-between px-4">
+        {/* Left side - Movement */}
+        <div className="flex flex-col gap-2">
+          <button 
+            onTouchStart={() => handleMobileControl('forward')}
+            onClick={() => handleMobileControl('forward')}
+            className="bg-blue-600 active:bg-blue-800 text-white font-bold w-16 h-16 rounded-lg text-2xl shadow-lg"
+          >
+            ⬆️
+          </button>
+          <div className="flex gap-2">
+            <button 
+              onTouchStart={() => handleMobileControl('left')}
+              onClick={() => handleMobileControl('left')}
+              className="bg-blue-600 active:bg-blue-800 text-white font-bold w-16 h-16 rounded-lg text-2xl shadow-lg"
+            >
+              ⬅️
+            </button>
+            <button 
+              onTouchStart={() => handleMobileControl('right')}
+              onClick={() => handleMobileControl('right')}
+              className="bg-blue-600 active:bg-blue-800 text-white font-bold w-16 h-16 rounded-lg text-2xl shadow-lg"
+            >
+              ➡️
+            </button>
+          </div>
+        </div>
+
+        {/* Right side - Actions */}
+        <div className="flex flex-col gap-2">
+          <button 
+            onTouchStart={() => handleMobileControl('shoot')}
+            onClick={() => handleMobileControl('shoot')}
+            disabled={ammo === 0}
+            className="bg-red-600 active:bg-red-800 disabled:bg-gray-600 text-white font-bold w-20 h-20 rounded-full text-3xl shadow-lg"
+          >
+            🔫
+          </button>
+          <button 
+            onClick={reload}
+            disabled={ammo === 20}
+            className="bg-yellow-600 active:bg-yellow-800 disabled:bg-gray-600 text-white font-bold w-20 h-12 rounded-lg text-sm shadow-lg"
+          >
+            Reload
+          </button>
+        </div>
+      </div>
+
+      {/* Game Over */}
+      {gameStatus !== 'playing' && (
+        <div className="absolute inset-0 flex items-center justify-center bg-black bg-opacity-80">
+          <div className="bg-white p-6 sm:p-8 rounded-xl text-center mx-4">
+            <h2 className="text-3xl sm:text-4xl font-bold mb-4">
+              {gameStatus === 'victory' ? '🏆 VICTORY!' : '💀 DEFEATED!'}
+            </h2>
+            <p className="text-xl sm:text-2xl mb-4">Final Score: {score}</p>
+            <button 
+              onClick={restart}
+              className="bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white px-6 py-3 rounded-lg font-bold"
+            >
+              Play Again
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
